@@ -1,0 +1,15 @@
+services:
+  demoshop:
+    build: .
+    image: demoshop:latest
+    container_name: demoshop
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # App listens on 5511 inside the container (8080 is taken on the host).
+      PORT: "5511"
+    ports:
+      # Publish on host port 5511 by default. Point the reverse proxy for
+      # demoshop.obsidianpay.bz at http://127.0.0.1:5511
+      - "${DEMOSHOP_PORT:-5511}:5511"
