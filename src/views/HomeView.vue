@@ -10,12 +10,15 @@ import ObsidianMark from '@/components/ObsidianMark.vue'
 import ProductCard from '@/components/ProductCard.vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, type Category, type Product } from '@/lib/api'
+import { api, getConfig, type Category, type Product } from '@/lib/api'
 
 const products = ref<Product[]>([])
 const categories = ref<Category[]>([])
 const loading = ref(true)
 const failed = ref(false)
+
+const testMode = ref(true)
+getConfig().then((c) => (testMode.value = c.testMode)).catch(() => {})
 
 onMounted(async () => {
   try {
@@ -149,8 +152,12 @@ const tile = (category: string) => products.value.find((p) => p.category === cat
       <div class="grid items-center gap-10 rounded-2xl bg-accent p-8 sm:p-12 lg:grid-cols-[1fr_2fr]">
         <div>
           <p class="eyebrow text-accent-foreground/70">Want to try it?</p>
-          <h2 class="mt-2 text-3xl text-accent-foreground">Start small</h2>
-          <p class="mt-3 text-sm leading-relaxed text-accent-foreground/80">
+          <h2 class="mt-2 text-3xl text-accent-foreground">{{ testMode ? 'Try a checkout' : 'Start small' }}</h2>
+          <p v-if="testMode" class="mt-3 text-sm leading-relaxed text-accent-foreground/80">
+            This store runs on Obsidian Pay's sandbox, so no money moves. Pay with any card number and name, and the
+            code <span class="font-mono font-semibold">123456</span>.
+          </p>
+          <p v-else class="mt-3 text-sm leading-relaxed text-accent-foreground/80">
             Payments here are real Obsidian Pay payments. These cost a few dollars, so you can see the whole checkout
             for very little.
           </p>

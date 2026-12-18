@@ -4,8 +4,9 @@ A small, complete online store that takes payments with [Obsidian Pay](https://o
 It runs at **demoshop.obsidianpay.bz** so anyone can see what buying from a shop that takes
 Obsidian Pay is like, and developers can read how it's built.
 
-Payments are real Obsidian Pay payments; nothing is shipped. The sticker pack (BZ$5) and gift
-card (BZ$10) make it cheap to try.
+It runs on the [Obsidian Pay sandbox](https://sandbox.obsidianpay.bz): no money moves and nothing
+is shipped. Pay with any card number and name, and the code `123456` (`000000` declines, `999999`
+times out). `STORE_MODE=live` is only for a real store with live keys.
 
 ## What it shows
 
