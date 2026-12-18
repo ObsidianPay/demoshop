@@ -1,87 +1,72 @@
-import { cfg, hsConfigured, returnUrlFor } from "../config.mjs";
-import { hsFetch } from "../integrations/hyperswitch.mjs";
+import { cfg, paymentsConfigured, returnUrlFor } from "../config.mjs";
+import { opFetch } from "../integrations/obsidianpay.mjs";
+import { recordEvent } from "../services/events.mjs";
 
 /**
- * Command: create a Hyperswitch payment INTENT for the embedded SDK flow.
- * The secret key stays server-side; the browser only receives the
- * paymentId + clientSecret (+ publishable key) and confirms via the SDK.
- *
- * The whole cart is passed to Hyperswitch when possible: structured
- * `order_details` line items (product name, qty, unit amount in minor
- * units, shipping, image, category, type), billing/shipping address, and a
- * compact cart summary in metadata (metadata values are capped at 500
- * chars by the router).
+ * Command: create the Obsidian Pay payment for an order (POST /payments, with the secret
+ * API key). The browser gets only the payment's client_secret, which the web SDK needs to
+ * show the payment form for this one payment.
  */
 export async function createPaymentIntent(deps, { orderNumber }) {
   const order = await deps.orders.getByNumber(orderNumber);
   if (!order) throw Object.assign(new Error("Order not found."), { status: 404, code: "not_found" });
-  if (!hsConfigured) {
-    throw Object.assign(new Error("OBSIDIANPAY_SECRET_KEY / OBSIDIANPAY_PUBLISHABLE_KEY are not set on the server."),
-      { status: 503, code: "sdk_not_configured" });
+  if (["paid", "refunded", "partially_refunded"].includes(order.status)) {
+    throw Object.assign(new Error("This order is already paid."), { status: 409, code: "already_paid" });
+  }
+  if (!paymentsConfigured) {
+    throw Object.assign(new Error("Payments aren't set up on this shop's server."), { status: 503, code: "not_configured" });
   }
 
-  const customerId = order.customer_id || `cus_${order.id.replaceAll("-", "").slice(0, 32)}`;
-  const orderDetails = (order.items || []).map((i) => ({
-    product_name: i.name,
-    quantity: i.qty,
-    amount: i.unitPriceCents,
-    requires_shipping: true,
-    product_id: i.slug,
-    category: i.category,
-    product_type: "physical",
-    ...(i.imageUrl ? { product_img_link: i.imageUrl } : {}),
-  }));
-  const cartSummary = (order.items || []).map((i) => `${i.qty}× ${i.name}`).join(", ").slice(0, 480);
-
+  const customerId = order.customer_id || `cus_${order.id.replaceAll("-", "").slice(0, 24)}`;
+  const items = order.items || [];
+  const cart = items.map((i) => `${i.qty}x ${i.name}`).join(", ");
   const addr = order.shipping_address || {};
-  // Hyperswitch Address = { address: { line1, …, country, first_name, last_name }, email }
-  // (flat line1… at the top level is rejected: deny_unknown_fields).
-  const nameParts = (order.customer_name || "").trim().split(/\s+/);
-  const hsAddressDetails = Object.fromEntries(
-    [
-      ["line1", addr.line1],
-      ["line2", addr.line2],
-      ["city", addr.city],
-      ["state", addr.state],
-      ["zip", addr.zip],
-      ["first_name", nameParts[0]],
-      ...(nameParts.length > 1 ? [["last_name", nameParts.slice(1).join(" ")]] : []),
-    ].filter(([, v]) => v),
-  );
-  if (addr.country) hsAddressDetails.country = String(addr.country).toUpperCase().slice(0, 2);
-  const hsAddress = { address: hsAddressDetails, email: order.customer_email };
+  const [firstName, ...rest] = order.customer_name.split(/\s+/);
+  // billing and shipping take { address: {...}, email }: a flat { line1 } is refused.
+  const address = {
+    address: Object.fromEntries(Object.entries({
+      line1: addr.line1, line2: addr.line2, city: addr.city, state: addr.district, country: "BZ",
+      first_name: firstName, last_name: rest.join(" ") || undefined,
+    }).filter(([, v]) => v)),
+    email: order.customer_email,
+  };
 
-  const payment = await hsFetch("POST", "/payments", {
-    body: {
-      amount: order.amount_cents,
-      currency: order.currency,
-      confirm: false,
-      capture_method: "automatic",
-      authentication_type: "three_ds",
-      return_url: returnUrlFor(`?order_id=${order.order_number}`),
-      customer: { id: customerId, name: order.customer_name, email: order.customer_email },
-      ...(Object.keys(hsAddress).length ? { billing: hsAddress, shipping: hsAddress } : {}),
-      order_details: orderDetails,
-      metadata: {
-        order_id: order.id,
-        order_number: order.order_number,
-        shop: "demoshop.obsidianpay.bz",
-        item_count: String((order.items || []).reduce((s, i) => s + i.qty, 0)),
-        cart: cartSummary,
-      },
-      description: `Order ${order.order_number}: ${cartSummary}`.slice(0, 500),
-    },
-  });
+  const body = {
+    amount: order.amount_cents, // minor units: 1500 is BZ$15.00
+    currency: order.currency,
+    confirm: false, // the customer confirms in the payment form
+    capture_method: "automatic",
+    return_url: returnUrlFor(`?order=${order.order_number}`),
+    customer: { id: customerId, name: order.customer_name, email: order.customer_email },
+    billing: address,
+    shipping: address,
+    // The cart, one entry per line; it shows on the payment in the dashboard.
+    order_details: items.map((i) => ({
+      product_name: i.name,
+      quantity: i.qty,
+      amount: i.unitPriceCents,
+      product_id: i.slug,
+      category: i.category,
+      requires_shipping: true,
+    })),
+    description: `Meridian Supply Co. order ${order.order_number}`,
+    metadata: { order_number: order.order_number, cart: cart.slice(0, 480) },
+  };
+  const payment = await opFetch("POST", "/payments", { body });
 
-  await deps.orders.update(order.id, "pending_payment", {
-    paymentId: payment.payment_id,
-    paymentKind: "sdk",
-    customerId,
-  });
+  await deps.orders.attachPayment(order.id, { paymentId: payment.payment_id, customerId });
+  await recordEvent(deps, order.id, "payment_created", "Payment created with the secret API key",
+    {
+      request: "POST /payments",
+      payment_id: payment.payment_id,
+      amount: body.amount,
+      currency: body.currency,
+      status: payment.status,
+      note: "Only the client_secret is sent to the browser, for the payment form.",
+    });
   return {
     paymentId: payment.payment_id,
     clientSecret: payment.client_secret,
     publishableKey: cfg.publishableKey,
-    status: payment.status,
   };
 }

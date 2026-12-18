@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900">
+  <rect width="1200" height="900" fill="#ece5d8"/>
+  <g transform="translate(600 450) rotate(-6) translate(-380 -240)">
+    <rect width="760" height="480" rx="36" fill="#1f4d3f"/>
+    <rect width="760" height="480" rx="36" fill="url(#g)" opacity=".35"/>
+    <g transform="translate(64 64)" fill="none" stroke="#f8f5ef" stroke-width="7">
+      <circle cx="40" cy="40" r="34"/>
+      <path d="M40 6c10 9 16 21 16 34S50 65 40 74M40 6C30 15 24 27 24 40s6 25 16 34M6 40h68"/>
+    </g>
+    <text x="64" y="380" fill="#f8f5ef" font-family="Georgia, serif" font-size="54">Meridian Supply Co.</text>
+    <text x="64" y="430" fill="#cfe1d8" font-family="Helvetica, Arial, sans-serif" font-size="26" letter-spacing="6">GIFT CARD</text>
+    <text x="696" y="120" fill="#f8f5ef" font-family="Georgia, serif" font-size="88" text-anchor="end">BZ$10</text>
+  </g>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+</svg>

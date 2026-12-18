@@ -1,62 +1,64 @@
 <script setup lang="ts">
-import { Minus, Plus, Trash2 } from 'lucide-vue-next'
+import { Trash2, Truck } from '@lucide/vue'
 
 import { RouterLink } from 'vue-router'
 
+import ObsidianMark from '@/components/ObsidianMark.vue'
+import QtyStepper from '@/components/QtyStepper.vue'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { money } from '@/lib/api'
-import { useCartStore } from '@/stores/cart'
+import { MAX_QTY, useCartStore } from '@/stores/cart'
 
 const cart = useCartStore()
 </script>
 
 <template>
-  <main class="mx-auto w-full max-w-4xl px-4 py-8">
-    <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Your cart</h1>
+  <main class="container-shop pt-10">
+    <h1 class="text-4xl">Your cart</h1>
 
-    <div v-if="cart.items.length === 0" class="mt-8 text-center">
-      <p class="text-muted-foreground">Your cart is empty.</p>
-      <Button class="mt-4" as-child><RouterLink to="/">Browse products</RouterLink></Button>
+    <div v-if="cart.items.length === 0" class="py-20 text-center">
+      <p class="font-serif text-2xl">Your cart is empty</p>
+      <p class="mt-2 text-sm text-muted-foreground">Find something you like, then come back here to check out.</p>
+      <Button class="mt-6" as-child><RouterLink to="/shop">Browse the shop</RouterLink></Button>
     </div>
 
-    <template v-else>
-      <ul class="mt-6 space-y-3">
-        <li v-for="item in cart.items" :key="item.productId">
-          <Card>
-            <CardContent class="flex items-center gap-3 px-4 py-3">
-              <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.name" class="size-16 shrink-0 rounded-lg object-cover" />
-              <div v-else class="size-16 shrink-0 rounded-lg bg-muted" />
-              <div class="min-w-0 flex-1">
-                <RouterLink :to="`/products/${item.slug}`" class="block truncate font-medium hover:underline">{{ item.name }}</RouterLink>
-                <p class="text-sm text-muted-foreground">{{ money(item.priceCents, item.currency) }} each</p>
-                <div class="mt-1 flex items-center gap-1">
-                  <Button variant="outline" size="icon" class="size-7" @click="cart.setQty(item.productId, item.qty - 1)"><Minus class="size-3.5" /></Button>
-                  <span class="w-7 text-center text-sm">{{ item.qty }}</span>
-                  <Button variant="outline" size="icon" class="size-7" @click="cart.setQty(item.productId, item.qty + 1)"><Plus class="size-3.5" /></Button>
-                </div>
-              </div>
-              <div class="text-right">
-                <p class="font-semibold">{{ money(item.priceCents * item.qty, item.currency) }}</p>
-                <Button variant="ghost" size="icon" class="text-destructive" @click="cart.setQty(item.productId, 0)">
-                  <Trash2 class="size-4" />
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+    <div v-else class="mt-8 grid items-start gap-10 lg:grid-cols-[1fr_380px]">
+      <ul class="divide-y border-y">
+        <li v-for="item in cart.items" :key="item.productId" class="flex gap-5 py-6">
+          <RouterLink :to="`/products/${item.slug}`" class="shrink-0">
+            <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.name" class="size-24 rounded-xl bg-muted object-cover sm:size-28" />
+          </RouterLink>
+          <div class="flex min-w-0 flex-1 flex-col">
+            <div class="flex flex-wrap justify-between gap-x-4">
+              <RouterLink :to="`/products/${item.slug}`" class="font-medium hover:underline">{{ item.name }}</RouterLink>
+              <span class="tabular-nums">{{ money(item.priceCents * item.qty, item.currency) }}</span>
+            </div>
+            <p class="text-sm text-muted-foreground">{{ item.category }} · {{ money(item.priceCents, item.currency) }} each</p>
+            <div class="mt-auto flex items-center gap-3 pt-3">
+              <QtyStepper size="sm" :max="MAX_QTY" :model-value="item.qty" @update:model-value="cart.setQty(item.productId, $event)" />
+              <Button variant="ghost" size="sm" class="text-muted-foreground" @click="cart.setQty(item.productId, 0)">
+                <Trash2 class="size-4" /> Remove
+              </Button>
+            </div>
+          </div>
         </li>
       </ul>
 
-      <div class="mt-6 flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
-        <p class="text-lg">
-          <span class="text-muted-foreground">Subtotal:</span>
-          <span class="ml-2 font-bold">{{ money(cart.subtotalCents) }}</span>
+      <aside class="rounded-2xl border bg-card p-6 lg:sticky lg:top-24">
+        <h2 class="text-xl">Order summary</h2>
+        <dl class="mt-5 space-y-2 text-sm">
+          <div class="flex justify-between"><dt class="text-muted-foreground">Subtotal</dt><dd>{{ money(cart.subtotalCents) }}</dd></div>
+          <div class="flex justify-between"><dt class="text-muted-foreground">Delivery</dt><dd>Free</dd></div>
+          <div class="flex justify-between border-t pt-3 text-base font-semibold"><dt>Total</dt><dd>{{ money(cart.subtotalCents) }}</dd></div>
+        </dl>
+        <Button size="lg" class="mt-6 w-full" as-child><RouterLink to="/checkout">Check out</RouterLink></Button>
+        <p class="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+          Pay with <ObsidianMark class="size-3.5" /> Obsidian Pay
         </p>
-        <div class="flex gap-2">
-          <Button variant="outline" class="flex-1 sm:flex-none" @click="cart.clear()">Clear cart</Button>
-          <Button class="flex-1 sm:flex-none" as-child><RouterLink to="/checkout">Checkout</RouterLink></Button>
-        </div>
-      </div>
-    </template>
+        <p class="mt-4 flex items-center gap-2 border-t pt-4 text-xs text-muted-foreground">
+          <Truck class="size-4 shrink-0" /> Free delivery anywhere in Belize, in 2 to 4 working days.
+        </p>
+      </aside>
+    </div>
   </main>
 </template>

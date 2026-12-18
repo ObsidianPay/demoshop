@@ -1,136 +1,164 @@
 <script setup lang="ts">
-import { RotateCcw, Search, ShieldCheck, Truck } from 'lucide-vue-next'
+import { ArrowRight, RotateCcw, ShieldCheck, Truck } from '@lucide/vue'
 
 import { computed, onMounted, ref } from 'vue'
 
+import { RouterLink } from 'vue-router'
+
+import HowPayingWorks from '@/components/HowPayingWorks.vue'
+import ObsidianMark from '@/components/ObsidianMark.vue'
 import ProductCard from '@/components/ProductCard.vue'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, type Product } from '@/lib/api'
+import { api, type Category, type Product } from '@/lib/api'
 
 const products = ref<Product[]>([])
-const categories = ref<string[]>([])
+const categories = ref<Category[]>([])
 const loading = ref(true)
-const error = ref('')
-const category = ref('All')
-const query = ref('')
+const failed = ref(false)
 
-async function load() {
-  loading.value = true
-  error.value = ''
+onMounted(async () => {
   try {
-    const params = new URLSearchParams()
-    if (category.value !== 'All') params.set('category', category.value)
-    if (query.value) params.set('q', query.value)
-    const res = await api<{ products: Product[]; categories: string[] }>(`/api/products?${params}`)
+    const res = await api<{ products: Product[]; categories: Category[] }>('/api/products')
     products.value = res.products
     categories.value = res.categories
-  } catch (e) {
-    error.value = (e as Error).message
+  } catch {
+    failed.value = true
   } finally {
     loading.value = false
   }
-}
+})
 
-const allCategories = computed(() => ['All', ...categories.value])
-
-onMounted(load)
+const featured = computed(() => products.value.filter((p) => p.category !== 'Extras').slice(0, 4))
+const smallThings = computed(() => products.value.filter((p) => p.price_cents <= 4000))
+const tile = (category: string) => products.value.find((p) => p.category === category)?.imageUrl
 </script>
 
 <template>
-  <main class="w-full">
-    <!-- Hero — marketing register: full-bleed violet, faceted-stone device -->
-    <section class="relative overflow-hidden bg-[linear-gradient(152deg,#7e1dfb,#5b13c0)] text-white">
-      <img src="/shop-mark-white.svg" alt="" aria-hidden="true" class="pointer-events-none absolute -top-20 -right-16 w-96 opacity-30 sm:w-[30rem]" />
-      <img src="/shop-mark-white.svg" alt="" aria-hidden="true" class="pointer-events-none absolute -bottom-32 -left-20 w-72 opacity-20" />
-      <div class="relative mx-auto max-w-6xl px-4 py-14 text-center sm:py-20">
-        <p class="font-mono text-[11px] tracking-[0.3em] text-white/75 uppercase">The desk collection</p>
-        <h1 class="brand-display mx-auto mt-4 max-w-2xl text-4xl leading-[1.05] font-semibold text-balance sm:text-[44px]">
-          Gear that earns its place on your desk.
-        </h1>
-        <p class="mx-auto mt-4 max-w-xl text-base text-white/85 sm:text-lg">
-          Keyboards, audio, displays and carry — built properly, shipped fast, and backed by people who
-          actually use the stuff.
-        </p>
-        <div class="mt-7 flex flex-wrap justify-center gap-3">
-          <Button size="lg" class="bg-white text-[#5b13c0] shadow-[0_12px_32px_-4px_rgba(79,38,158,0.12)] hover:bg-white/90" as-child>
-            <a href="#shop">Shop now</a>
-          </Button>
-          <Button size="lg" variant="outline" class="border-white/50 bg-transparent text-white hover:bg-white/15 hover:text-white" as-child>
-            <RouterLink to="/cart">View cart</RouterLink>
-          </Button>
+  <main>
+    <!-- Hero -->
+    <section class="container-shop pt-8 sm:pt-12">
+      <div class="grid overflow-hidden rounded-2xl bg-secondary lg:grid-cols-[1.05fr_1fr]">
+        <div class="flex flex-col justify-center gap-6 p-8 sm:p-12 lg:p-14">
+          <p class="eyebrow">The winter desk edit</p>
+          <h1 class="text-4xl leading-[1.05] text-balance sm:text-5xl lg:text-[3.4rem]">
+            Desk gear that earns its place.
+          </h1>
+          <p class="max-w-md text-base leading-relaxed text-muted-foreground">
+            Keyboards, audio, lighting and carry, chosen because they last. Delivered free anywhere in Belize.
+          </p>
+          <div class="flex flex-wrap gap-3">
+            <Button size="lg" as-child>
+              <RouterLink to="/shop">Shop the collection <ArrowRight class="size-4" /></RouterLink>
+            </Button>
+            <Button size="lg" variant="outline" class="bg-transparent" as-child>
+              <RouterLink to="/about">How paying works</RouterLink>
+            </Button>
+          </div>
+        </div>
+        <div class="relative min-h-72 lg:min-h-[30rem]">
+          <img
+            src="https://images.unsplash.com/photo-1593062096033-9a26b09da705?q=80&w=1400&auto=format&fit=crop"
+            alt="A wooden desk with a laptop, lamp and plant in a dim room"
+            class="absolute inset-0 size-full object-cover"
+          />
         </div>
       </div>
     </section>
 
-    <div class="mx-auto w-full max-w-6xl px-4">
-
-    <!-- Shop perks -->
-    <section class="grid gap-4 py-8 sm:grid-cols-3">
-      <Card>
-        <CardHeader>
-          <Truck class="size-6" />
-          <CardTitle>Fast, tracked shipping</CardTitle>
-          <CardDescription>Orders ship within two business days. You get a tracking link as soon as yours leaves.</CardDescription>
-        </CardHeader>
-      </Card>
-      <Card>
-        <CardHeader>
-          <RotateCcw class="size-6" />
-          <CardTitle>30-day returns</CardTitle>
-          <CardDescription>Changed your mind? Send it back within 30 days for a full refund — no forms, no fuss.</CardDescription>
-        </CardHeader>
-      </Card>
-      <Card>
-        <CardHeader>
-          <ShieldCheck class="size-6" />
-          <CardTitle>Secure checkout</CardTitle>
-          <CardDescription>Pay by card or with Obsidian Pay. Your card details go straight to the payment processor.</CardDescription>
-        </CardHeader>
-      </Card>
+    <!-- Promises -->
+    <section class="container-shop">
+      <ul class="grid gap-px overflow-hidden border-y sm:grid-cols-3 sm:border-x-0 mt-8 bg-border">
+        <li class="flex items-center gap-3 bg-background py-5 sm:px-6">
+          <Truck class="size-5 shrink-0 text-primary" />
+          <span class="text-sm"><strong class="font-medium">Free delivery</strong> anywhere in Belize</span>
+        </li>
+        <li class="flex items-center gap-3 bg-background py-5 sm:px-6">
+          <RotateCcw class="size-5 shrink-0 text-primary" />
+          <span class="text-sm"><strong class="font-medium">30-day returns</strong>, refunded to how you paid</span>
+        </li>
+        <li class="flex items-center gap-3 bg-background py-5 sm:px-6">
+          <ShieldCheck class="size-5 shrink-0 text-primary" />
+          <span class="text-sm"><strong class="font-medium">Pay with Obsidian</strong>, confirmed with a code</span>
+        </li>
+      </ul>
     </section>
 
-    <!-- Shop -->
-    <section id="shop" class="scroll-mt-20 pb-16">
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <!-- Featured -->
+    <section class="container-shop mt-16">
+      <div class="flex items-end justify-between gap-4">
         <div>
-          <p class="font-mono text-[11px] tracking-[0.3em] text-primary uppercase">The catalogue</p>
-          <h2 class="brand-display mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Shop</h2>
-          <p class="text-sm text-muted-foreground">Free shipping over $75 · 30-day returns</p>
+          <p class="eyebrow">Bestsellers and new</p>
+          <h2 class="mt-2 text-3xl">Customer favourites</h2>
         </div>
-        <div class="relative w-full sm:max-w-xs">
-          <Search class="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input v-model="query" placeholder="Search products…" class="pl-9" @keyup.enter="load" @change="load" />
-        </div>
+        <RouterLink to="/shop" class="hidden text-sm font-medium underline-offset-4 hover:underline sm:block">
+          View all products
+        </RouterLink>
       </div>
-
-      <div class="mt-4 flex flex-wrap gap-2">
-        <Button
-          v-for="c in allCategories"
-          :key="c"
-          size="sm"
-          :variant="category === c ? 'default' : 'outline'"
-          @click="category = c; load()"
-        >
-          {{ c }}
-        </Button>
-      </div>
-
-      <p v-if="error" class="mt-6 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
-        We couldn't load the catalogue just now. Please refresh the page in a moment.
+      <p v-if="failed" class="mt-8 rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
+        The catalogue isn't loading right now. Please try again in a moment.
       </p>
-
-      <div v-if="loading" class="mt-6 grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4">
-        <Skeleton v-for="n in 8" :key="n" class="aspect-[4/5] w-full" />
+      <div class="mt-8 grid grid-cols-2 gap-x-4 gap-y-10 lg:grid-cols-4">
+        <template v-if="loading">
+          <div v-for="n in 4" :key="n"><Skeleton class="aspect-[4/5] w-full rounded-xl" /><Skeleton class="mt-3 h-4 w-2/3" /></div>
+        </template>
+        <ProductCard v-for="p in featured" v-else :key="p.id" :product="p" />
       </div>
-      <p v-else-if="products.length === 0" class="mt-6 text-sm text-muted-foreground">No products match.</p>
-      <div v-else class="mt-6 grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4">
-        <ProductCard v-for="p in products" :key="p.id" :product="p" />
-      </div>
-
     </section>
-    </div>
+
+    <!-- Categories -->
+    <section class="container-shop mt-20">
+      <h2 class="text-3xl">Shop by category</h2>
+      <div class="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3">
+        <RouterLink
+          v-for="c in categories.filter((c) => c.category !== 'Extras')"
+          :key="c.category"
+          :to="`/shop?category=${encodeURIComponent(c.category)}`"
+          class="group relative aspect-[5/4] overflow-hidden rounded-xl bg-muted"
+        >
+          <img v-if="tile(c.category)" :src="tile(c.category)!" alt="" class="size-full object-cover transition-transform duration-500 group-hover:scale-105" />
+          <span class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/0" />
+          <span class="absolute bottom-4 left-4 text-white">
+            <span class="block font-serif text-xl">{{ c.category }}</span>
+            <span class="text-xs text-white/80">{{ c.count }} {{ c.count === 1 ? 'product' : 'products' }}</span>
+          </span>
+        </RouterLink>
+      </div>
+    </section>
+
+    <!-- Paying with Obsidian Pay -->
+    <section class="container-shop mt-20">
+      <div class="rounded-2xl border bg-card p-8 sm:p-12">
+        <div class="flex flex-wrap items-center gap-3">
+          <ObsidianMark class="size-8" />
+          <div>
+            <p class="eyebrow">How you pay here</p>
+            <h2 class="mt-1 text-3xl">Pay with Obsidian</h2>
+          </div>
+        </div>
+        <p class="mt-4 max-w-2xl text-muted-foreground">
+          This store takes payments with Obsidian Pay, Belize's digital wallet and card. Here's what paying looks
+          like from your side.
+        </p>
+        <div class="mt-10"><HowPayingWorks /></div>
+      </div>
+    </section>
+
+    <!-- Small things -->
+    <section v-if="smallThings.length" class="container-shop mt-20">
+      <div class="grid items-center gap-10 rounded-2xl bg-accent p-8 sm:p-12 lg:grid-cols-[1fr_2fr]">
+        <div>
+          <p class="eyebrow text-accent-foreground/70">Want to try it?</p>
+          <h2 class="mt-2 text-3xl text-accent-foreground">Start small</h2>
+          <p class="mt-3 text-sm leading-relaxed text-accent-foreground/80">
+            Payments here are real Obsidian Pay payments. These cost a few dollars, so you can see the whole checkout
+            for very little.
+          </p>
+        </div>
+        <div class="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <ProductCard v-for="p in smallThings.slice(0, 3)" :key="p.id" :product="p" />
+        </div>
+      </div>
+    </section>
   </main>
 </template>

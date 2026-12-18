@@ -1,37 +1,31 @@
 /**
- * Demo shop server — composition root + thin HTTP adapters.
+ * Meridian Supply Co. — a demo store that takes payments with Obsidian Pay.
  *
- * CQRS layout:
- *   repositories/  all SQL (products, orders, webhook events)
- *   commands/      write use-cases (create order, payment intent,
- *                  refunds, webhooks, reconcile…)
- *   queries/       read use-cases (catalogue, orders, public config…)
- *   integrations/  Hyperswitch router, ObsidianCore, S3 clients
- *   db/            pool + schema/migrations
- * This file only wires HTTP → command/query handlers.
+ *   repositories/  all SQL (products, orders, refunds, events)
+ *   commands/      writes: orders, payments, the return, webhooks, refunds
+ *   queries/       reads: catalogue, orders, config, health
+ *   integrations/  the Obsidian Pay Payments API, S3
+ * This file only wires HTTP to them.
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import cors from "cors";
 import express from "express";
 
-import { confirmPaymentProxy } from "./commands/confirmPaymentProxy.mjs";
 import { createOrder } from "./commands/createOrder.mjs";
 import { createPaymentIntent } from "./commands/createPaymentIntent.mjs";
 import { createProduct, presignProductImage } from "./commands/createProduct.mjs";
+import { handleReturn } from "./commands/handleReturn.mjs";
 import { issueRefund } from "./commands/issueRefund.mjs";
-import { capturePayment, createSessionTokens, retrievePayment } from "./commands/paymentAdmin.mjs";
-import { recordHyperswitchWebhook } from "./commands/recordHyperswitchWebhook.mjs";
 import { reconcileByNumber } from "./commands/reconcileOrder.mjs";
-import { verifyReturnSignature } from "./commands/verifyReturnSignature.mjs";
-import { cfg, hsConfigured } from "./config.mjs";
+import { recordWebhook } from "./commands/recordWebhook.mjs";
+import { cfg, paymentsConfigured } from "./config.mjs";
 import { pool } from "./db/pool.mjs";
 import { initSchema } from "./db/schema.mjs";
 import { s3Configured } from "./integrations/s3.mjs";
-import { getOrder, listOrders, listWebhookEvents } from "./queries/orders.mjs";
 import { getProduct, listProducts } from "./queries/catalog.mjs";
+import { getOrderEvents, listOrders, listWebhookEvents, publicOrder } from "./queries/orders.mjs";
 import { health, publicConfig } from "./queries/system.mjs";
 import { OrdersRepository } from "./repositories/orders.mjs";
 import { ProductsRepository } from "./repositories/products.mjs";
@@ -42,139 +36,127 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 
 const deps = pool
-  ? {
-      products: new ProductsRepository(pool),
-      orders: new OrdersRepository(pool),
-      events: new WebhookEventsRepository(pool),
-    }
+  ? { products: new ProductsRepository(pool), orders: new OrdersRepository(pool), events: new WebhookEventsRepository(pool) }
   : null;
 
 const app = express();
 app.disable("x-powered-by");
-app.use(cors());
-app.use(express.json({ limit: "1mb" }));
+
+// Webhooks need the raw body for the signature, so they're registered before the JSON parser.
+const webhook = async (req, res) => {
+  try {
+    if (!deps) return res.json({ received: true });
+    const raw = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "";
+    res.json(await recordWebhook(deps, raw, req.header("x-webhook-signature-512") || ""));
+  } catch (e) { fail(res, e); }
+};
+const rawJson = express.raw({ type: "*/*", limit: "1mb" });
+app.post("/api/webhooks/obsidianpay", rawJson, webhook);
+app.post("/api/webhooks/hyperswitch", rawJson, webhook); // the address used before; still accepted
+
+app.use(express.json({ limit: "256kb" }));
 app.use(express.urlencoded({ extended: false, limit: "64kb" }));
 
 function fail(res, err, fallback = 502) {
-  const status = err.status && err.status >= 400 && err.status < 600 ? err.status : fallback;
-  console.error("[error]", err.message, err.payload || "");
-  res.status(status).json({ error: err.code || "request_failed", message: err.message, detail: err.payload || undefined });
-}
-function dbRequired(res) {
-  if (!deps) { res.status(503).json({ error: "database_not_configured", message: "DATABASE_URL is not set." }); return false; }
-  return true;
-}
-function requireAdmin(req, res) {
-  if (!cfg.adminToken) {
-    res.status(503).json({ error: "admin_disabled", message: "DEMO_ADMIN_TOKEN is not set on the server." });
-    return false;
-  }
-  if (!safeEqual(req.header("x-admin-token") || "", cfg.adminToken)) {
-    res.status(401).json({ error: "unauthorized", message: "Invalid admin token." });
-    return false;
-  }
-  return true;
-}
-async function adminOrder(req, res) {
-  if (!requireAdmin(req, res) || !dbRequired(res)) return null;
-  const order = await deps.orders.getByNumber(req.params.orderNumber);
-  if (!order) { res.status(404).json({ error: "not_found", message: "Order not found." }); return null; }
-  return order;
+  const status = err.status >= 400 && err.status < 600 ? err.status : fallback;
+  console.error("[error]", err.message, err.payload ? JSON.stringify(err.payload) : "");
+  res.status(status).json({ error: err.code || "request_failed", message: err.message });
 }
 const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { fail(res, e); } };
+function needDb(res) {
+  if (deps) return true;
+  res.status(503).json({ error: "database_not_configured", message: "The shop's database isn't set up." });
+  return false;
+}
+function needAdmin(req, res) {
+  if (!cfg.adminToken) { res.status(503).json({ error: "admin_disabled", message: "DEMO_ADMIN_TOKEN isn't set." }); return false; }
+  if (!safeEqual(req.header("x-admin-token") || "", cfg.adminToken)) {
+    res.status(401).json({ error: "unauthorized", message: "Wrong admin token." });
+    return false;
+  }
+  return needDb(res);
+}
 
-// --- Queries ---------------------------------------------------------------
+// --- Shop --------------------------------------------------------------------------------
 app.get("/api/health", wrap(async (_req, res) => res.json(await health())));
 app.get("/api/config", (_req, res) => res.json(publicConfig()));
 app.get("/api/products", wrap(async (req, res) => {
-  if (!dbRequired(res)) return;
-  res.json(await listProducts(deps, { category: req.query.category, query: req.query.q }));
+  if (!needDb(res)) return;
+  res.json(await listProducts(deps, { category: req.query.category, query: req.query.q, sort: req.query.sort }));
 }));
 app.get("/api/products/:slug", wrap(async (req, res) => {
-  if (!dbRequired(res)) return;
+  if (!needDb(res)) return;
   const product = await getProduct(deps, req.params.slug);
-  if (!product) return res.status(404).json({ error: "not_found", message: "Product not found." });
+  if (!product) return res.status(404).json({ error: "not_found", message: "We couldn't find that product." });
   res.json(product);
 }));
-app.get("/api/orders/:orderNumber", wrap(async (req, res) => {
-  if (!dbRequired(res)) return;
-  const order = req.query.refresh ? await reconcileByNumber(deps, req.params.orderNumber) : await getOrder(deps, req.params.orderNumber);
-  if (!order) return res.status(404).json({ error: "not_found", message: "Order not found." });
-  res.json(order);
-}));
 
-// --- Commands: orders & checkout -------------------------------------------
+// --- Orders and payment ------------------------------------------------------------------
 app.post("/api/orders", wrap(async (req, res) => {
-  if (!dbRequired(res)) return;
-  res.status(201).json(await createOrder(deps, req.body || {}));
+  if (!needDb(res)) return;
+  res.status(201).json(publicOrder(await createOrder(deps, req.body || {})));
 }));
-app.post("/api/payments/intent", wrap(async (req, res) => {
-  if (!dbRequired(res)) return;
-  res.json(await createPaymentIntent(deps, { orderNumber: req.body?.orderNumber }));
+app.get("/api/orders/:orderNumber", wrap(async (req, res) => {
+  if (!needDb(res)) return;
+  const order = req.query.refresh
+    ? await reconcileByNumber(deps, req.params.orderNumber)
+    : await deps.orders.getByNumber(req.params.orderNumber);
+  if (!order) return res.status(404).json({ error: "not_found", message: "We couldn't find that order." });
+  res.json(publicOrder(order));
 }));
-app.post("/api/payments/confirm-proxy", wrap(async (req, res) => {
-  if (!dbRequired(res)) return;
-  res.json(await confirmPaymentProxy(deps, { ...(req.body || {}), userAgent: req.header("user-agent") }));
+app.get("/api/orders/:orderNumber/events", wrap(async (req, res) => {
+  if (!needDb(res)) return;
+  const events = await getOrderEvents(deps, req.params.orderNumber);
+  if (!events) return res.status(404).json({ error: "not_found", message: "We couldn't find that order." });
+  res.json({ events });
 }));
-app.post("/api/payments/session-tokens", wrap(async (req, res) => {
-  res.json(await createSessionTokens(req.body || {}));
+app.post("/api/orders/:orderNumber/payment", wrap(async (req, res) => {
+  if (!needDb(res)) return;
+  res.json(await createPaymentIntent(deps, { orderNumber: req.params.orderNumber }));
+}));
+app.post("/api/checkout/return", wrap(async (req, res) => {
+  if (!needDb(res)) return;
+  const { order, signature } = await handleReturn(deps, req.body?.params || {});
+  if (!order) return res.status(404).json({ error: "not_found", message: "We couldn't find that order." });
+  res.json({ order: publicOrder(order), signature });
 }));
 
-app.post("/api/checkout/verify-return", (req, res) => {
-  res.json(verifyReturnSignature(req.body?.params || {}));
-});
-
-// --- Return URL (GET redirect from Hyperswitch; POST form_post tolerated) --
+// A return delivered as a form POST: turn it into the page's GET.
 app.post("/checkout/return", (req, res) => {
   const params = new URLSearchParams({ ...(req.query || {}), ...(req.body || {}) });
-  res.redirect(303, `/checkout/return?${params.toString()}`);
+  res.redirect(303, `/checkout/return?${params}`);
 });
 
-// --- Webhooks ---------------------------------------------------------------
-app.post("/api/webhooks/hyperswitch", express.raw({ type: "application/json", limit: "1mb" }), wrap(async (req, res) => {
-  if (!dbRequired(res)) return res.json({ received: true });
-  const raw = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "";
-  res.json(await recordHyperswitchWebhook(deps, raw, req.header("x-webhook-signature-512") || ""));
-}));
-// --- Admin (demo, token-gated) ----------------------------------------------
+// --- Admin (token-gated) -----------------------------------------------------------------
 app.post("/api/uploads/presign", wrap(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!needAdmin(req, res)) return;
   res.json(await presignProductImage(req.body || {}));
 }));
 app.post("/api/admin/products", wrap(async (req, res) => {
-  if (!requireAdmin(req, res) || !dbRequired(res)) return;
+  if (!needAdmin(req, res)) return;
   res.status(201).json(await createProduct(deps, req.body || {}));
 }));
 app.get("/api/admin/orders", wrap(async (req, res) => {
-  if (!requireAdmin(req, res) || !dbRequired(res)) return;
+  if (!needAdmin(req, res)) return;
   res.json({ orders: await listOrders(deps) });
 }));
 app.get("/api/admin/webhook-events", wrap(async (req, res) => {
-  if (!requireAdmin(req, res) || !dbRequired(res)) return;
+  if (!needAdmin(req, res)) return;
   res.json({ events: await listWebhookEvents(deps) });
 }));
 app.post("/api/admin/orders/:orderNumber/refund", wrap(async (req, res) => {
-  const order = await adminOrder(req, res);
-  if (!order) return;
+  if (!needAdmin(req, res)) return;
+  const order = await deps.orders.getByNumber(req.params.orderNumber);
+  if (!order) return res.status(404).json({ error: "not_found", message: "We couldn't find that order." });
   res.json(await issueRefund(deps, { order, amountCents: req.body?.amountCents, reason: req.body?.reason }));
 }));
-app.get("/api/admin/payments/:paymentId", wrap(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
-  res.json(await retrievePayment(req.params.paymentId));
-}));
-app.post("/api/admin/payments/:paymentId/capture", wrap(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
-  res.json(await capturePayment(req.params.paymentId, req.body || {}));
-}));
+app.use("/api", (_req, res) => res.status(404).json({ error: "not_found", message: "No such endpoint." }));
 
-// --- Static frontend ---------------------------------------------------------
+// --- The storefront ----------------------------------------------------------------------
 const dist = path.join(root, "dist");
 if (existsSync(dist)) {
-  app.use(express.static(dist));
-  // The payment return page is a real SPA route (also the POST form_post
-  // bounce target) — serve it explicitly before the catch-all.
-  app.get("/checkout/return", (_req, res) => res.sendFile(path.join(dist, "index.html")));
-  app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(dist, "index.html")));
+  app.use(express.static(dist, { index: false, maxAge: "1h" }));
+  app.get(/.*/, (_req, res) => res.sendFile(path.join(dist, "index.html")));
 }
 
 async function initWithRetry(attempts = 5) {
@@ -182,7 +164,7 @@ async function initWithRetry(attempts = 5) {
     try {
       return await initSchema();
     } catch (e) {
-      console.warn(`[demoshop] schema init attempt ${i}/${attempts} failed: ${e.message}`);
+      console.warn(`[demoshop] database setup attempt ${i}/${attempts} failed: ${e.message}`);
       if (i === attempts) throw e;
       await new Promise((r) => setTimeout(r, 3000));
     }
@@ -191,5 +173,5 @@ async function initWithRetry(attempts = 5) {
 
 initWithRetry()
   .then(() => app.listen(cfg.port, () => console.log(
-    `[demoshop] http://localhost:${cfg.port} public=${cfg.publicBaseUrl} hs=${hsConfigured} s3=${s3Configured} db=${Boolean(pool)}`)))
-  .catch((e) => { console.error("[demoshop] init failed", e); process.exit(1); });
+    `[demoshop] http://localhost:${cfg.port} public=${cfg.publicBaseUrl} payments=${paymentsConfigured} s3=${s3Configured} db=${Boolean(pool)}`)))
+  .catch((e) => { console.error("[demoshop] could not start", e); process.exit(1); });

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900">
+  <rect width="1200" height="900" fill="#e6efe9"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-weight="700">
+    <g transform="translate(330 300) rotate(-10)">
+      <circle r="150" fill="#1f4d3f"/>
+      <g fill="none" stroke="#f8f5ef" stroke-width="10" transform="translate(-60 -60) scale(1.9)">
+        <circle cx="32" cy="32" r="26"/><path d="M32 6c8 7 12 16 12 26S40 51 32 58M32 6C24 13 20 22 20 32s4 19 12 26M6 32h52"/>
+      </g>
+    </g>
+    <g transform="translate(800 260) rotate(8)">
+      <rect x="-190" y="-80" width="380" height="160" rx="80" fill="#f8f5ef" stroke="#1f4d3f" stroke-width="10"/>
+      <text y="22" fill="#1f4d3f" font-size="60" text-anchor="middle">DESK MODE</text>
+    </g>
+    <g transform="translate(560 620) rotate(-4)">
+      <rect x="-230" y="-90" width="460" height="180" rx="28" fill="#d9a441"/>
+      <text y="-8" fill="#1f1b16" font-size="56" text-anchor="middle">MADE IN</text>
+      <text y="56" fill="#1f1b16" font-size="56" text-anchor="middle">BELIZE</text>
+    </g>
+    <g transform="translate(940 640) rotate(12)">
+      <polygon points="0,-130 38,-40 135,-40 57,18 86,112 0,56 -86,112 -57,18 -135,-40 -38,-40" fill="#c2553a"/>
+    </g>
+    <g transform="translate(200 680) rotate(10)">
+      <rect x="-110" y="-110" width="220" height="220" rx="40" fill="#1f1b16"/>
+      <text y="22" fill="#f8f5ef" font-size="64" text-anchor="middle">⌘+S</text>
+    </g>
+  </g>
+</svg>

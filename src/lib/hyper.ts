@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Loads the Hyperswitch Unified Checkout SDK (HyperLoader.js) from the
-// configured SDK origin and returns window.Hyper. See docs/integration.md.
+// Loads Obsidian Pay's web SDK (HyperLoader.js) once and returns window.Hyper.
 
 declare global {
   interface Window {
@@ -8,21 +7,22 @@ declare global {
   }
 }
 
-let inflight: Promise<any> | null = null
+let loading: Promise<any> | null = null
 
 export function loadHyper(sdkUrl: string): Promise<any> {
   if (window.Hyper) return Promise.resolve(window.Hyper)
-  if (inflight) return inflight
-  inflight = new Promise((resolve, reject) => {
+  if (loading) return loading
+  loading = new Promise((resolve, reject) => {
     const script = document.createElement('script')
     script.src = `${sdkUrl.replace(/\/$/, '')}/HyperLoader.js`
     script.async = true
-    script.onload = () => {
-      if (window.Hyper) resolve(window.Hyper)
-      else reject(new Error(`HyperLoader.js loaded from ${sdkUrl} but window.Hyper is undefined`))
+    script.onload = () => (window.Hyper ? resolve(window.Hyper) : reject(new Error('The payment form failed to start.')))
+    script.onerror = () => {
+      loading = null
+      script.remove()
+      reject(new Error("The payment form couldn't be loaded."))
     }
-    script.onerror = () => reject(new Error(`Could not load HyperLoader.js from ${sdkUrl}`))
     document.head.appendChild(script)
   })
-  return inflight
+  return loading
 }

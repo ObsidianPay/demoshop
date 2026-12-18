@@ -1,22 +1,23 @@
-import { cfg, hsConfigured, returnUrlFor } from "../config.mjs";
+import { cfg, paymentsConfigured, returnUrlFor } from "../config.mjs";
 import { pingPool } from "../db/pool.mjs";
 import { s3Configured } from "../integrations/s3.mjs";
 
-/** Queries (read-only): health check and browser-safe public config.
- *  Only the publishable key is ever exposed — never the secret/gateway keys. */
+/** Queries (read-only): health, and the config the browser may see. Only the publishable
+ *  key is ever sent to the browser. */
 export async function health() {
-  const db = await pingPool();
-  return { ok: true, db, s3: s3Configured, hyperswitch: hsConfigured, publicBaseUrl: cfg.publicBaseUrl };
+  return { ok: true, db: await pingPool(), s3: s3Configured, payments: paymentsConfigured };
 }
 
 export function publicConfig() {
   return {
     publishableKey: cfg.publishableKey,
-    sdkUrl: cfg.hsSdkUrl,
-    hsApiBase: cfg.hsApiBase,
-    sdkConfigured: hsConfigured,
+    sdkUrl: cfg.sdkUrl,
+    apiUrl: cfg.apiUrl,
+    paymentsConfigured,
     currency: cfg.currency,
     returnUrl: returnUrlFor(),
-    storeName: "Meridian Supply Co.",
+    testMode: cfg.testMode,
+    sourceUrl: cfg.sourceUrl,
+    docsUrl: cfg.docsUrl,
   };
 }

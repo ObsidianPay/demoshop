@@ -1,39 +1,69 @@
 <script setup lang="ts">
-import { ImageOff, ShoppingCart } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 
 import { RouterLink } from 'vue-router'
 
-import { Badge } from '@/components/ui/badge'
+import { toast } from 'vue-sonner'
+
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { money, type Product } from '@/lib/api'
 import { useCartStore } from '@/stores/cart'
 
-defineProps<{ product: Product }>()
+const props = defineProps<{ product: Product }>()
 const cart = useCartStore()
+
+function add() {
+  cart.add(props.product)
+  toast.success(`${props.product.name} added to your cart`, {
+    action: { label: 'View cart', onClick: () => (cart.drawerOpen = true) },
+  })
+}
 </script>
 
 <template>
-  <Card class="flex flex-col overflow-hidden py-0">
-    <RouterLink :to="`/products/${product.slug}`" class="relative block aspect-[4/3] bg-muted">
-      <img v-if="product.imageUrl" :src="product.imageUrl" :alt="product.name" class="size-full object-cover" loading="lazy" />
-      <span v-else class="grid size-full place-items-center text-muted-foreground"><ImageOff class="size-8" /></span>
-      <Badge v-if="product.badge" class="absolute top-2 left-2">{{ product.badge }}</Badge>
+  <article class="group flex flex-col">
+    <RouterLink
+      :to="`/products/${product.slug}`"
+      class="relative block aspect-[4/5] overflow-hidden rounded-xl bg-muted"
+    >
+      <img
+        v-if="product.imageUrl"
+        :src="product.imageUrl"
+        :alt="product.name"
+        class="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+        loading="lazy"
+      />
+      <span
+        v-if="product.badge"
+        class="absolute top-3 left-3 rounded-full bg-background/90 px-2.5 py-1 text-xs font-medium backdrop-blur"
+      >
+        {{ product.badge }}
+      </span>
+      <span
+        v-if="product.stock <= 0"
+        class="absolute inset-x-3 bottom-3 rounded-md bg-background/90 py-1.5 text-center text-xs font-medium"
+      >
+        Sold out
+      </span>
     </RouterLink>
-    <CardHeader class="pb-1">
-      <RouterLink :to="`/products/${product.slug}`" class="line-clamp-1 font-semibold hover:underline">
-        {{ product.name }}
-      </RouterLink>
-      <p class="text-xs tracking-wide text-muted-foreground uppercase">{{ product.category }}</p>
-    </CardHeader>
-    <CardContent class="flex-1 pb-2">
-      <p class="line-clamp-2 text-sm text-muted-foreground">{{ product.description }}</p>
-    </CardContent>
-    <CardFooter class="items-center justify-between gap-2 pb-4">
-      <span class="font-semibold">{{ money(product.price_cents, product.currency) }}</span>
-      <Button size="sm" :disabled="product.stock <= 0" @click="cart.add(product)">
-        <ShoppingCart class="size-4" /> Add
+    <div class="mt-3 flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <p class="text-xs text-muted-foreground">{{ product.category }}</p>
+        <RouterLink :to="`/products/${product.slug}`" class="mt-0.5 block font-medium leading-snug hover:underline">
+          {{ product.name }}
+        </RouterLink>
+        <p class="mt-1 text-sm">{{ money(product.price_cents, product.currency) }}</p>
+      </div>
+      <Button
+        size="icon"
+        variant="outline"
+        class="shrink-0 rounded-full"
+        :disabled="product.stock <= 0"
+        :aria-label="`Add ${product.name} to cart`"
+        @click="add"
+      >
+        <Plus class="size-4" />
       </Button>
-    </CardFooter>
-  </Card>
+    </div>
+  </article>
 </template>
